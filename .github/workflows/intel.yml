@@ -1,0 +1,48 @@
+name: Lorca for Intel Mac
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - name: Check Intel UI support
+        working-directory: desktop
+        run: GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/Lorca" .
+      - name: Build Intel desktop and CLI
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '14.0'
+        run: |
+          sed -i '' '/"darwin\/arm64": "aarch64-apple-darwin",/a\
+            "darwin/amd64": "x86_64-apple-darwin",
+          ' scripts/desktop.ts
+          bun run build darwin/amd64
+      - name: Verify and package Intel app
+        run: |
+          app=$(find desktop/build -name Lorca.app -type d -print -quit)
+          test -n "$app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          cli=$(find "$app/Contents" -type f -path '*/bin/lorca' -print -quit)
+          for binary in "$app/Contents/MacOS/$executable" "$cli"; do
+            file "$binary"
+            lipo "$binary" -verify_arch x86_64
+          done
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" Lorca-Intel.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Lorca-macOS-x86_64
+          path: Lorca-Intel.zip
+          if-no-files-found: error
