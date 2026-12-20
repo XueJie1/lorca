@@ -23,6 +23,10 @@ concurrency:
 
 jobs:
   sync:
+    # Only the upstream repository syncs the catalog: its issues and pull requests are where
+    # the report goes. In a fork the inherited schedule would fail at `gh issue list` where
+    # Issues are off, and open pull requests nobody asked for.
+    if: github.repository == 'egoist/lorca'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
